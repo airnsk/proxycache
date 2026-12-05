@@ -34,6 +34,12 @@ BIG_THRESHOLD_WORDS = int(os.getenv("BIG_THRESHOLD_WORDS", "500"))
 # LCP threshold (0..1)
 LCP_TH = float(os.getenv("LCP_TH", "0.6"))
 
+# Optional API key for the llama.cpp backend.
+# Used as a fallback for background calls (slot save/restore) that are not tied
+# to an incoming request; request-scoped calls forward the client's own
+# Authorization header instead. See issue #7.
+LLAMA_API_KEY = os.getenv("LLAMA_API_KEY") or None
+
 # Meta dir
 META_DIR = os.path.join(os.getcwd(), os.getenv("META_DIR", "kv_meta"))
 os.makedirs(META_DIR, exist_ok=True)

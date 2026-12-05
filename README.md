@@ -56,6 +56,7 @@ If you run into issues using gpt-oss-20b with an IDE like Cline, follow these in
 - SIMILARITY_MIN_RATIO: One similarity threshold (e.g., 0.85) controlling both active reuse and disk restore; if a match is below this ratio, the proxy will prefer a free/cold slot or restore instead of overwriting a hot slot.
 - MIN_PREFIX_* (chars/words/blocks): Requests below this size are treated as “small” and steered to free/cold/oldest slots to avoid disturbing valuable hot caches used by large, long‑running prompts.
 - LOCAL_META_DIR and --slot-save-path: The proxy stores small .meta descriptors locally for fast candidate lookup, while llama.cpp reads/writes the real KV cache files under --slot‑save‑path using basename in the HTTP API.
+- Authorization pass-through / LLAMA_API_KEY: The caller's `Authorization` header is forwarded to the llama.cpp backend on every request-scoped call (chat completions, slot lookups), so a `llama-server` started with `--api-key` no longer answers 401 (issue #7). Background calls not tied to a request (slot save/restore) fall back to the optional `LLAMA_API_KEY` env var, e.g. `LLAMA_API_KEY=*** python3 proxycache.py`.
 
 ### Why this boosts IDE and long‑context productivity
 

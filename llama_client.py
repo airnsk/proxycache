@@ -16,7 +16,7 @@ import httpx
 import logging
 from typing import Dict, Optional, Tuple
 
-from config import REQUEST_TIMEOUT
+from config import REQUEST_TIMEOUT, LLAMA_API_KEY
 
 log = logging.getLogger(__name__)
 
@@ -30,7 +30,24 @@ class LlamaClient:
             timeout=REQUEST_TIMEOUT,
             limits=limits,
         )
+        # Fallback auth for background calls (slot save/restore etc.).
+        # Request-scoped calls forward the incoming Authorization header (issue #7).
+        if LLAMA_API_KEY:
+            value = (
+                LLAMA_API_KEY
+                if LLAMA_API_KEY.lower().startswith("bearer ")
+                else f"Bearer {LLAMA_API_KEY}"
+            )
+            self._default_headers = {"Authorization": value}
+        else:
+            self._default_headers = None
         log.info("client_init url=%s httpx_version=%s", base_url, httpx.__version__)
+
+    def _headers(self, auth: Optional[str]) -> Optional[Dict[str, str]]:
+        """Per-request Authorization wins; LLAMA_API_KEY is the fallback."""
+        if auth:
+            return {"Authorization": auth}
+        return self._default_headers
 
     async def close(self):
         await self.client.aclose()
@@ -62,8 +79,10 @@ class LlamaClient:
         body: Dict,
         slot_id: Optional[int] = None,
         stream: bool = False,
+        auth: Optional[str] = None,
     ):
         body2, query = self._with_slot_id(body, slot_id)
+        headers = self._headers(auth)
 
         if stream:
             req = self.client.build_request(
@@ -71,6 +90,7 @@ class LlamaClient:
                 "/v1/chat/completions",
                 json=body2,
                 params=query,
+                headers=headers,
             )
             resp = await self.client.send(req, stream=True)
             return resp
@@ -78,6 +98,7 @@ class LlamaClient:
         resp = await self.client.post(
             "/v1/chat/completions",
             json=body2,
+            headers=headers,
             params=query,
         )
         resp.raise_for_status()
@@ -112,12 +133,13 @@ class LlamaClient:
                 "raw": raw[:2048],
             }
 
-    async def save_slot(self, slot_id: int, basename: str) -> bool:
+    async def save_slot(self, slot_id: int, basename: str, auth: Optional[str] = None) -> bool:
         # JSON body: {"filename": "..."} — иначе 500 на некоторых сборках
         resp = await self.client.post(
             f"/slots/{slot_id}",
             params={"action": "save"},
             json={"filename": basename},
+            headers=self._headers(auth),
         )
 
         if resp.status_code == 500:
@@ -131,11 +153,12 @@ class LlamaClient:
         resp.raise_for_status()
         return True
 
-    async def restore_slot(self, slot_id: int, basename: str) -> bool:
+    async def restore_slot(self, slot_id: int, basename: str, auth: Optional[str] = None) -> bool:
         resp = await self.client.post(
             f"/slots/{slot_id}",
             params={"action": "restore"},
             json={"filename": basename},
+            headers=self._headers(auth),
         )
 
         if resp.status_code != 200:
@@ -149,7 +172,7 @@ class LlamaClient:
 
         return True
 
-    async def get_model_id(self) -> str:
+    async def get_model_id(self, auth: Optional[str] = None) -> str:
         """
         Получает id модели у конкретного llama.cpp через /v1/models.
 
@@ -157,7 +180,7 @@ class LlamaClient:
         наружу прокси продолжает отдавать MODEL_ID из своей конфигурации.
         """
         try:
-            resp = await self.client.get("/v1/models")
+            resp = await self.client.get("/v1/models", headers=self._headers(auth))
             resp.raise_for_status()
             data = resp.json()
             models = data.get("data") or []

@@ -139,12 +139,16 @@ async def chat(req: Request):
     t0 = time.time()
     data = await req.json()
 
+    # Forward the caller's Authorization to the llama backend (issue #7):
+    # llama-server started with --api-key rejects requests without it (401).
+    auth = req.headers.get("authorization")
+
     messages: List[Dict] = data.get("messages") or []
     stream = bool(data.get("stream", False))
     client_model = data.get("model") or MODEL_ID
 
     # model_id берём у первого backend'а
-    backend_model_id = await clients[0].get_model_id()
+    backend_model_id = await clients[0].get_model_id(auth=auth)
 
     prefix = hs.raw_prefix(messages)
     full_for_key = backend_model_id + "\n" + prefix
@@ -232,6 +236,7 @@ async def chat(req: Request):
                 body,
                 slot_id=slot_id,
                 stream=True,
+                auth=auth,
             )
             if resp.status_code != 200:
                 err_txt = await resp.aread()
@@ -267,6 +272,7 @@ async def chat(req: Request):
                 body,
                 slot_id=slot_id,
                 stream=False,
+                auth=auth,
             )
             if not isinstance(out, dict):
                 sm.release(g)
